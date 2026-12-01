@@ -25,6 +25,44 @@ export const PLAYER = {
   invulnerable: 1.0,
   carryWoodMax: 12,
   carryBerryMax: 8,
+  carryStoneMax: 10,
+  sprintMultiplier: 1.45,
+};
+
+/** Grey boulders in the trees: two swings crack one open for its stone. */
+export const STONE = { rockCount: 5, swingsPerRock: 2, stonePerRock: 2, scorePerStone: 4 };
+
+/** What stone buys at the fire: a better axe, and a ring that keeps the fire thrifty. */
+export const CRAFT = {
+  axeWood: 2,
+  axeStone: 2,
+  ringStone: 4,
+  ringRange: 120,
+  ringDrainMultiplier: 0.72,
+  ringFearBonus: 45,
+};
+
+/** Rain fronts roll in by day and dusk: the fire hates them, the mud slows you. */
+export const WEATHER = {
+  firstRainMin: 30,
+  firstRainMax: 55,
+  dryMin: 40,
+  dryMax: 75,
+  rainMin: 18,
+  rainMax: 30,
+  drainExtra: 0.4,
+  mudSpeedMultiplier: 0.92,
+};
+
+/** From the second night, something bigger hunts with the pack. */
+export const ALPHA = {
+  fromNight: 2,
+  hp: 4,
+  radius: 20,
+  speedMultiplier: 1.12,
+  biteDamage: 24,
+  score: 50,
+  spawnDelay: 6,
 };
 
 export const FIRE = {
@@ -70,10 +108,14 @@ export const VITALS = {
   regenPerSecond: 1.6,
   nightBonus: 100,
   woodScore: 5,
+  staminaMax: 100,
+  staminaDrain: 24,
+  staminaRegen: 16,
+  staminaRegenDelay: 0.6,
 };
 
 /** How many wolves, trees, berries and traps can exist at once; pools allocated once. */
-export const POOL = { wolves: 16, trees: 20, bushes: 8, traps: 8, embers: 90, pickups: 24 };
+export const POOL = { wolves: 16, trees: 20, bushes: 8, traps: 8, embers: 90, pickups: 24, rocks: 6 };
 
 export const PALETTE = {
   backdrop: '#0a0d12',
@@ -98,6 +140,12 @@ export const PALETTE = {
   wolfEye: '#ffb020',
   berry: '#c0392b',
   bush: '#2c5a2e',
+  rock: '#6a6f76',
+  rockDark: '#43474e',
+  rockCrack: '#2c2f34',
+  stamina: '#7fc46a',
+  alphaEye: '#ff4a3c',
+  rain: 'rgba(165, 195, 235, 0.55)',
   trapWood: '#8a6d3b',
   trapSpike: '#d8d8d8',
   panel: '#141a20',

@@ -46,6 +46,7 @@ export function createRenderer(canvas) {
   const bestLabel = cachedLabel('Best ');
   const woodLabel = cachedLabel('Wood ');
   const berryLabel = cachedLabel('Berries ');
+  const stoneLabel = cachedLabel('Stone ');
   const fonts = new Map();
 
   function resize() {
@@ -156,6 +157,31 @@ export function createRenderer(canvas) {
     }
   }
 
+  function drawRock(rock) {
+    context.fillStyle = PALETTE.rockDark;
+    context.beginPath();
+    context.ellipse(rock.x, rock.y + 4, 26, 15, 0, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = PALETTE.rock;
+    context.beginPath();
+    context.ellipse(rock.x - 3, rock.y - 2, 21, 14, -0.15, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = 'rgba(255,255,255,0.20)';
+    context.beginPath();
+    context.ellipse(rock.x - 9, rock.y - 8, 8, 4.5, -0.3, 0, Math.PI * 2);
+    context.fill();
+    // One crack per swing it has already taken.
+    if (rock.swings < 2) {
+      context.strokeStyle = PALETTE.rockCrack;
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(rock.x - 12, rock.y - 10);
+      context.lineTo(rock.x - 2, rock.y - 1);
+      context.lineTo(rock.x - 8, rock.y + 7);
+      context.stroke();
+    }
+  }
+
   function drawTrap(trap) {
     context.fillStyle = PALETTE.trapWood;
     context.beginPath();
@@ -182,12 +208,14 @@ export function createRenderer(canvas) {
     glow.addColorStop(1, 'rgba(244, 132, 43, 0)');
     context.fillStyle = glow;
     context.fillRect(FIRE.x - radius, FIRE.y - radius, radius * 2, radius * 2);
-    // Stone ring and logs.
-    context.fillStyle = '#5a5a58';
-    for (let i = 0; i < 8; i += 1) {
-      const a = (i / 8) * Math.PI * 2;
+    // Stone ring and logs: a crafted ring is bigger, tighter and prouder.
+    const ringBuilt = state.player.fireRing;
+    context.fillStyle = ringBuilt ? '#7a7d80' : '#5a5a58';
+    const ringStones = ringBuilt ? 12 : 8;
+    for (let i = 0; i < ringStones; i += 1) {
+      const a = (i / ringStones) * Math.PI * 2;
       context.beginPath();
-      context.arc(FIRE.x + Math.cos(a) * 34, FIRE.y + Math.sin(a) * 26, 7, 0, Math.PI * 2);
+      context.arc(FIRE.x + Math.cos(a) * 34, FIRE.y + Math.sin(a) * 26, ringBuilt ? 8.5 : 7, 0, Math.PI * 2);
       context.fill();
     }
     context.strokeStyle = '#3a2415';
@@ -229,45 +257,48 @@ export function createRenderer(canvas) {
   function drawWolf(wolf, elapsed) {
     const bob = Math.sin(elapsed * 6 + wolf.seed) * 2;
     const ang = Math.atan2(wolf.y - FIRE.y, wolf.x - FIRE.x);
+    const s = wolf.alpha ? 1.4 : 1;
     context.save();
     context.translate(wolf.x, wolf.y + bob * 0.4);
     context.rotate(0);
-    context.fillStyle = PALETTE.wolfBody;
+    context.fillStyle = wolf.alpha ? '#2c2f38' : PALETTE.wolfBody;
     context.beginPath();
-    context.ellipse(0, 0, 22, 12, 0, 0, Math.PI * 2);
+    context.ellipse(0, 0, 22 * s, 12 * s, 0, 0, Math.PI * 2);
     context.fill();
-    const hx = Math.cos(ang) * 20;
-    const hy = Math.sin(ang) * 8 - 4;
+    const hx = Math.cos(ang) * 20 * s;
+    const hy = Math.sin(ang) * 8 * s - 4 * s;
     context.fillStyle = PALETTE.wolfDark;
     context.beginPath();
-    context.arc(hx, hy, 10, 0, Math.PI * 2);
+    context.arc(hx, hy, 10 * s, 0, Math.PI * 2);
     context.fill();
     context.beginPath();
-    context.moveTo(hx - 6, hy - 7);
-    context.lineTo(hx - 3, hy - 15);
-    context.lineTo(hx + 1, hy - 8);
-    context.moveTo(hx + 6, hy - 7);
-    context.lineTo(hx + 9, hy - 15);
-    context.lineTo(hx + 3, hy - 8);
+    context.moveTo(hx - 6 * s, hy - 7 * s);
+    context.lineTo(hx - 3 * s, hy - 15 * s);
+    context.lineTo(hx + 1 * s, hy - 8 * s);
+    context.moveTo(hx + 6 * s, hy - 7 * s);
+    context.lineTo(hx + 9 * s, hy - 15 * s);
+    context.lineTo(hx + 3 * s, hy - 8 * s);
     context.fill();
-    // Glowing eyes, always facing the fire — and you.
-    context.fillStyle = PALETTE.wolfEye;
+    // Glowing eyes, always facing the fire — and you. The alpha's burn red.
+    context.fillStyle = wolf.alpha ? PALETTE.alphaEye : PALETTE.wolfEye;
     context.beginPath();
-    context.arc(hx - 3.5, hy - 1, 2.2, 0, Math.PI * 2);
-    context.arc(hx + 3.5, hy - 1, 2.2, 0, Math.PI * 2);
+    context.arc(hx - 3.5 * s, hy - 1, 2.2 * s, 0, Math.PI * 2);
+    context.arc(hx + 3.5 * s, hy - 1, 2.2 * s, 0, Math.PI * 2);
     context.fill();
     context.strokeStyle = PALETTE.wolfDark;
-    context.lineWidth = 4;
+    context.lineWidth = 4 * s;
     context.beginPath();
-    context.moveTo(-20, -2);
-    context.quadraticCurveTo(-32, -6 + bob, -30, 6 + bob);
+    context.moveTo(-20 * s, -2);
+    context.quadraticCurveTo(-32 * s, -6 * s + bob, -30 * s, 6 * s + bob);
     context.stroke();
     context.restore();
-    if (wolf.hp === 1) {
-      context.fillStyle = '#ff5a4e';
-      context.fillRect(wolf.x - 12, wolf.y - 26, 24, 4);
+    const maxHp = wolf.alpha ? 4 : 2;
+    if (wolf.hp < maxHp) {
+      const w = wolf.alpha ? 40 : 24;
       context.fillStyle = '#20262e';
-      context.fillRect(wolf.x - 12, wolf.y - 26, 12, 4);
+      context.fillRect(wolf.x - w / 2, wolf.y - 26 * s, w, 4);
+      context.fillStyle = '#ff5a4e';
+      context.fillRect(wolf.x - w / 2, wolf.y - 26 * s, (w * wolf.hp) / maxHp, 4);
     }
   }
 
@@ -311,7 +342,8 @@ export function createRenderer(canvas) {
     context.moveTo(0, 0);
     context.lineTo(16, 0);
     context.stroke();
-    context.fillStyle = '#cfd6dd';
+    // A crafted stone axe trades the bright steel edge for heavy grey flint.
+    context.fillStyle = p.stoneAxe ? '#9aa0a8' : '#cfd6dd';
     context.beginPath();
     context.moveTo(16, -7);
     context.lineTo(26, 0);
@@ -342,21 +374,47 @@ export function createRenderer(canvas) {
     context.fillRect(p.x - 90, p.y - 90, 180, 180);
   }
 
+  /** Rain: a cold veil over the field and a field of falling streaks, fixed by index. */
+  function drawRain(state) {
+    if (!state.weather.raining) return;
+    context.fillStyle = 'rgba(30, 45, 70, 0.16)';
+    context.fillRect(0, 0, FIELD.width, FIELD.height);
+    context.strokeStyle = PALETTE.rain;
+    context.lineWidth = 1.6;
+    context.beginPath();
+    for (let i = 0; i < 110; i += 1) {
+      const fall = (state.elapsed * 620 + i * 173) % (FIELD.height + 40);
+      const rx = ((i * 269.3) % (FIELD.width + 60)) - 30 + (fall * 0.18) % 60;
+      const ry = fall - 20;
+      context.moveTo(rx, ry);
+      context.lineTo(rx - 3.5, ry + 15);
+    }
+    context.stroke();
+  }
+
   function drawHud(state, best) {
     const p = state.player;
     context.fillStyle = 'rgba(10, 13, 18, 0.72)';
-    context.fillRect(0, 0, FIELD.width, 64);
+    context.fillRect(0, 0, FIELD.width, 92);
     bar(18, 12, 190, 14, state.health / 100, PALETTE.hp, 'HEALTH');
     bar(228, 12, 190, 14, state.hunger / 100, PALETTE.hunger, 'HUNGER');
     bar(438, 12, 190, 14, state.fire.fuel / 100, PALETTE.fuel, 'CAMPFIRE');
+    bar(18, 56, 190, 8, p.stamina / 100, PALETTE.stamina, '');
+    text('STAMINA', 216, 66, 11, PALETTE.muted, 'left');
+    text(stoneLabel(p.stone), 438, 66, 15, PALETTE.text, 'left');
+    const craftBits = [];
+    craftBits.push(p.stoneAxe ? 'Stone axe' : 'C axe: 2 wood + 2 stone');
+    craftBits.push(p.fireRing ? 'Fire ring' : 'V ring: 4 stone at fire');
+    text(craftBits.join(' · '), 560, 66, 13, PALETTE.muted, 'left');
     text(woodLabel(p.wood), 660, 26, 17, PALETTE.text, 'left');
     text(berryLabel(p.berries), 660, 48, 17, PALETTE.text, 'left');
     text(nightLabel(state.night), 830, 26, 17, PALETTE.text, 'left');
     const phaseName = state.phase.charAt(0).toUpperCase() + state.phase.slice(1);
     text(phaseName, 830, 48, 17, state.phase === 'night' ? PALETTE.night : PALETTE.day, 'left');
+    if (state.weather.raining) text('Rain', 1010, 70, 14, PALETTE.night, 'left');
     text(scoreLabel(state.score), 1010, 26, 17, PALETTE.text, 'left');
     text(bestLabel(Math.max(best, state.score)), 1010, 48, 15, PALETTE.muted, 'left');
-    text('WASD move · Click/Space chop & fight · F feed fire · Q eat berry · B build trap (3 wood) · P pause', 18, 84, 13, PALETTE.muted, 'left');
+    text('WASD move · Shift sprint · Click/Space chop & fight · F feed fire · Q eat berry · B trap (3 wood) · C stone axe · V fire ring · P pause', 18, 112, 13, PALETTE.muted, 'left');
   }
 
   function panel(title, lines, prompt) {
@@ -386,17 +444,20 @@ export function createRenderer(canvas) {
     drawGround(state);
     for (const tree of state.trees) if (tree.active) drawTree(tree, state.elapsed);
     for (const bush of state.bushes) if (bush.active) drawBush(bush);
+    for (const rock of state.rocks) if (rock.active) drawRock(rock);
     for (const trap of state.traps) if (trap.active) drawTrap(trap);
     drawFire(state);
     for (const wolf of state.wolves) if (wolf.active) drawWolf(wolf, state.elapsed);
     drawPlayer(state);
     drawDarkness(state);
+    drawRain(state);
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) drawHud(state, best);
     if (screen === SCREEN_TITLE) {
       panel('EMBERFALL', [
         'Last campfire. Keep it burning, keep yourself fed,',
         'and do not let the wolves take the night from you.',
         'Chop wood · feed the fire · eat berries · build spike traps',
+        'Crack stone · craft a stone axe and a stone fire ring · mind the rain',
       ], 'Press Space or click to survive the first night');
     } else if (screen === SCREEN_PAUSED) {
       panel('Paused', ['The fire waits. The wolves do not, quite.'], 'Press P or Space to keep going');
@@ -407,6 +468,7 @@ export function createRenderer(canvas) {
       panel('The night wins', [
         cause,
         `Nights survived: ${Math.max(0, state.night - 1)} · Wolves driven off: ${state.kills} · Wood gathered: ${state.woodGathered}`,
+        `Stone gathered: ${state.stoneGathered} · Stone axe: ${state.player.stoneAxe ? 'crafted' : 'never made'} · Fire ring: ${state.player.fireRing ? 'built' : 'never built'}`,
         `Score ${state.score} · Best ${Math.max(best, state.score)}`,
       ], 'Press Space or click to try again');
     }

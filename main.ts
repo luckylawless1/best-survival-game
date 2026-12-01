@@ -4,6 +4,9 @@
 // game/ and screenshots/ from beside this file to /output and writes /output/dossier.json,
 // the summary the judge reads, with the vendored make.fun library. The screenshots are real
 // renders of the game, taken in a desktop browser through the ?shot= scenes.
+// v2 of the game adds stone gathering and crafting (a stone axe, a stone fire ring),
+// rain weather, sprinting on stamina, and an alpha wolf from the second night; the
+// hand-in itself is unchanged — same copy, same dossier, same caps.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -58,6 +61,10 @@ function localRefusals(): string[] {
   }
   const gameDir = join(out, 'game');
   if (!existsSync(join(gameDir, 'index.html'))) found.push('dossier: game/index.html is missing');
+  // The v2 sources the game cannot run without; a missing one means a broken copy.
+  for (const src of ['world.js', 'render.js', 'input.js', 'shots.js', 'config.js']) {
+    if (!existsSync(join(gameDir, 'src', src))) found.push(`dossier: game/src/${src} is missing`);
+  }
   return found;
 }
 

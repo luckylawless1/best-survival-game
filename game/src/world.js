@@ -2,7 +2,7 @@
 // campfire, the forest, the wolves, hunger and health, day and night. step() advances one
 // fixed step and returns what happened as bit flags, so the caller can react without the
 // world knowing about screens or sound. Nothing here allocates after createWorld returns.
-import { BERRY, DAY_LENGTH, FIELD, FIRE, PHASE, PLAYER, POOL, STEP, TRAP, VITALS, WOLF, WOOD } from './config.js';
+import { ALPHA, BERRY, CRAFT, DAY_LENGTH, FIELD, FIRE, PHASE, PLAYER, POOL, STEP, STONE, TRAP, VITALS, WEATHER, WOLF, WOOD } from './config.js';
 import { range } from './random.js';
 
 export const EVENT_HIT = 1;
@@ -15,6 +15,9 @@ export const EVENT_TRAP = 64;
 export const EVENT_NIGHT = 128;
 export const EVENT_BUILD = 256;
 export const EVENT_PICK = 512;
+export const EVENT_CRAFT = 1024;
+export const EVENT_RAIN = 2048;
+export const EVENT_ALPHA = 4096;
 
 export const OVER_FIRE = 'fire';
 export const OVER_HEALTH = 'health';
@@ -36,7 +39,8 @@ function phaseAt(dayTime) {
 export function createWorld(random) {
   const player = {
     x: 0, y: 0, faceX: 0, faceY: -1, swing: 0, swingTimer: 0,
-    invulnerable: 0, wood: 0, berries: 1,
+    invulnerable: 0, wood: 0, berries: 1, stone: 0,
+    stoneAxe: false, fireRing: false, stamina: VITALS.staminaMax, staminaDelay: 0,
   };
   const fire = { fuel: FIRE.startFuel };
   const trees = [];
@@ -55,12 +59,18 @@ export function createWorld(random) {
   for (let i = 0; i < POOL.traps; i += 1) {
     traps.push({ active: false, x: 0, y: 0, hits: 0 });
   }
+  const rocks = [];
+  for (let i = 0; i < POOL.rocks; i += 1) {
+    rocks.push({ active: false, x: 0, y: 0, swings: 0, seed: 0 });
+  }
   const state = {
-    player, fire, trees, bushes, wolves, traps,
+    player, fire, trees, bushes, wolves, traps, rocks,
     health: VITALS.healthMax, hunger: VITALS.hungerMax,
-    score: 0, kills: 0, woodGathered: 0, night: 1,
+    score: 0, kills: 0, woodGathered: 0, stoneGathered: 0, night: 1,
     elapsed: 0, dayTime: 0, phase: 'dawn',
     spawnTimer: 8, overCause: null,
+    weather: { raining: false, timer: 0 },
+    alphaNight: 0,
   };
 
   function scatter(minFireDist) {
@@ -83,6 +93,11 @@ export function createWorld(random) {
     player.invulnerable = 0;
     player.wood = 0;
     player.berries = 1;
+    player.stone = 0;
+    player.stoneAxe = false;
+    player.fireRing = false;
+    player.stamina = VITALS.staminaMax;
+    player.staminaDelay = 0;
     fire.fuel = FIRE.startFuel;
     for (const tree of trees) tree.active = false;
     for (let i = 0; i < WOOD.treeCount; i += 1) {
@@ -103,19 +118,32 @@ export function createWorld(random) {
       bushes[i].berries = BERRY.berriesPerBush;
       bushes[i].regrow = 0;
     }
-    for (const wolf of wolves) wolf.active = false;
+    for (const wolf of wolves) { wolf.active = false; wolf.alpha = false; }
     for (const trap of traps) trap.active = false;
+    for (const rock of rocks) rock.active = false;
+    for (let i = 0; i < STONE.rockCount; i += 1) {
+      const spot = scatter(120);
+      rocks[i].active = true;
+      rocks[i].x = spot.x;
+      rocks[i].y = spot.y;
+      rocks[i].swings = STONE.swingsPerRock;
+      rocks[i].seed = random() * Math.PI * 2;
+    }
     state.health = VITALS.healthMax;
     state.hunger = VITALS.hungerMax;
     state.score = 0;
     state.kills = 0;
     state.woodGathered = 0;
+    state.stoneGathered = 0;
     state.night = 1;
     state.elapsed = 0;
     state.dayTime = 0;
     state.phase = 'dawn';
     state.spawnTimer = 8;
     state.overCause = null;
+    state.weather.raining = false;
+    state.weather.timer = range(random, WEATHER.firstRainMin, WEATHER.firstRainMax);
+    state.alphaNight = 0;
   }
 
   function freeWolf() {
@@ -138,10 +166,30 @@ export function createWorld(random) {
     else if (side === 2) { wolf.x = random() * FIELD.width; wolf.y = FIELD.height + m; }
     else { wolf.x = -m; wolf.y = random() * FIELD.height; }
     wolf.active = true;
+    wolf.alpha = false;
     wolf.hp = WOLF.hitsToKill;
     wolf.bite = 0;
     wolf.flee = 0;
     wolf.seed = random() * Math.PI * 2;
+  }
+
+  /** The alpha: one per night from the second night, bigger and meaner than the pack. */
+  function spawnAlpha() {
+    const wolf = freeWolf();
+    if (wolf === null) return false;
+    const side = Math.floor(random() * 4);
+    const m = 34;
+    if (side === 0) { wolf.x = random() * FIELD.width; wolf.y = -m; }
+    else if (side === 1) { wolf.x = FIELD.width + m; wolf.y = random() * FIELD.height; }
+    else if (side === 2) { wolf.x = random() * FIELD.width; wolf.y = FIELD.height + m; }
+    else { wolf.x = -m; wolf.y = random() * FIELD.height; }
+    wolf.active = true;
+    wolf.alpha = true;
+    wolf.hp = ALPHA.hp;
+    wolf.bite = 0;
+    wolf.flee = 0;
+    wolf.seed = random() * Math.PI * 2;
+    return true;
   }
 
   function aliveWolves() {
@@ -187,9 +235,11 @@ export function createWorld(random) {
       best.ref.hp -= 1;
       best.ref.flee = 1.6;
       if (best.ref.hp <= 0) {
+        const wasAlpha = best.ref.alpha;
         best.ref.active = false;
+        best.ref.alpha = false;
         state.kills += 1;
-        state.score += WOLF.score;
+        state.score += wasAlpha ? ALPHA.score : WOLF.score;
         return EVENT_KILL;
       }
       return EVENT_CHOP;
@@ -198,9 +248,23 @@ export function createWorld(random) {
     bestD = Infinity;
     for (const tree of trees) if (tree.active) consider(tree.x, tree.y, 'tree', tree);
     for (const bush of bushes) if (bush.active && bush.berries > 0) consider(bush.x, bush.y, 'bush', bush);
-    if (best === null) return 0;
+    if (best === null) {
+      // Nothing alive or growing in reach: stone. Rocks answer last — you only crack
+      // one when there is nothing better to swing at.
+      for (const rock of rocks) if (rock.active) consider(rock.x, rock.y, 'rock', rock);
+      if (best === null) return 0;
+      best.ref.swings -= 1;
+      if (best.ref.swings <= 0) {
+        best.ref.active = false;
+        player.stone = Math.min(PLAYER.carryStoneMax, player.stone + STONE.stonePerRock);
+        state.stoneGathered += STONE.stonePerRock;
+        state.score += STONE.scorePerStone * STONE.stonePerRock;
+      }
+      return EVENT_CHOP;
+    }
     if (best.kind === 'tree') {
-      best.ref.chops -= 1;
+      // A stone edge bites deeper: three chops become two.
+      best.ref.chops -= player.stoneAxe ? 1.5 : 1;
       if (best.ref.chops <= 0) {
         best.ref.active = false;
         player.wood = Math.min(PLAYER.carryWoodMax, player.wood + WOOD.woodPerTree);
@@ -216,8 +280,8 @@ export function createWorld(random) {
   }
 
   /**
-   * One fixed step. `input` is {mx, my, swing, feed, eat, build} (each an edge or a held
-   * value). With `harmless` set (the title screen's backdrop) the clock turns and one wolf
+   * One fixed step. `input` is {mx, my, swing, feed, eat, build, craftAxe, craftRing,
+   * sprint} (each an edge or a held value). With `harmless` set (the title screen's backdrop) the clock turns and one wolf
    * circles the dark, but nothing drains, nothing bites and nothing scores.
    */
   function step(dt, input, harmless) {
@@ -231,6 +295,10 @@ export function createWorld(random) {
         state.night += 1;
         state.score += VITALS.nightBonus;
         events |= EVENT_NIGHT;
+        // Dawn breaks and the alpha slinks back into the trees: it only hunts at night.
+        for (const wolf of wolves) {
+          if (wolf.active && wolf.alpha) { wolf.active = false; wolf.alpha = false; }
+        }
       }
     }
     state.phase = phaseAt(state.dayTime);
@@ -238,7 +306,18 @@ export function createWorld(random) {
       // Dawn breaks: handled by the night counter above; nothing extra to do.
     }
 
-    const speed = PLAYER.speed;
+    // Sprinting burns stamina; rain turns the clearing to mud and slows everyone.
+    const moving = input.mx !== 0 || input.my !== 0;
+    const sprinting = Boolean(input.sprint) && moving && player.stamina > 0 && !harmless;
+    if (sprinting) {
+      player.stamina = Math.max(0, player.stamina - VITALS.staminaDrain * dt);
+      player.staminaDelay = VITALS.staminaRegenDelay;
+    } else if (!harmless) {
+      if (player.staminaDelay > 0) player.staminaDelay = Math.max(0, player.staminaDelay - dt);
+      else player.stamina = Math.min(VITALS.staminaMax, player.stamina + VITALS.staminaRegen * dt);
+    }
+    let speed = PLAYER.speed * (sprinting ? PLAYER.sprintMultiplier : 1);
+    if (state.weather.raining) speed *= WEATHER.mudSpeedMultiplier;
     const nx = player.x + input.mx * speed * dt;
     const ny = player.y + input.my * speed * dt;
     player.x = Math.min(FIELD.width - 24, Math.max(24, nx));
@@ -281,8 +360,27 @@ export function createWorld(random) {
       return events;
     }
 
-    // The fire burns; feeding it is the whole game.
-    const drain = (state.phase === 'night' || state.phase === 'dusk') ? FIRE.drainNight : FIRE.drainDay;
+    // Weather: dry spells and rain fronts alternate, but rain never falls at night —
+    // a front that arrives after dark holds off until it can be seen coming.
+    state.weather.timer -= dt;
+    if (state.weather.timer <= 0) {
+      if (state.weather.raining) {
+        state.weather.raining = false;
+        state.weather.timer = range(random, WEATHER.dryMin, WEATHER.dryMax);
+      } else if (state.phase !== 'night') {
+        state.weather.raining = true;
+        state.weather.timer = range(random, WEATHER.rainMin, WEATHER.rainMax);
+        events |= EVENT_RAIN;
+      } else {
+        state.weather.timer = 5;
+      }
+    }
+
+    // The fire burns; feeding it is the whole game. A stone ring makes it burn
+    // thrifty; rain makes it burn angry.
+    let drain = (state.phase === 'night' || state.phase === 'dusk') ? FIRE.drainNight : FIRE.drainDay;
+    if (player.fireRing) drain *= CRAFT.ringDrainMultiplier;
+    if (state.weather.raining) drain += WEATHER.drainExtra;
     fire.fuel = Math.max(0, fire.fuel - drain * dt);
     if (fire.fuel === 0) {
       state.overCause = OVER_FIRE;
@@ -297,6 +395,19 @@ export function createWorld(random) {
       player.berries -= 1;
       state.hunger = Math.min(VITALS.hungerMax, state.hunger + VITALS.berryFood);
       events |= EVENT_EAT;
+    }
+    // Crafting: a stone axe anywhere; the fire ring only at the fire it will guard.
+    if (input.craftAxe && !player.stoneAxe && player.wood >= CRAFT.axeWood && player.stone >= CRAFT.axeStone) {
+      player.wood -= CRAFT.axeWood;
+      player.stone -= CRAFT.axeStone;
+      player.stoneAxe = true;
+      events |= EVENT_CRAFT;
+    }
+    if (input.craftRing && !player.fireRing && player.stone >= CRAFT.ringStone
+      && dist2(player.x, player.y, FIRE.x, FIRE.y) < CRAFT.ringRange * CRAFT.ringRange) {
+      player.stone -= CRAFT.ringStone;
+      player.fireRing = true;
+      events |= EVENT_CRAFT;
     }
     if (input.build && player.wood >= TRAP.costWood) {
       const trap = freeTrap();
@@ -341,7 +452,16 @@ export function createWorld(random) {
       if (aliveWolves() < wolfCap()) spawnWolf();
     }
 
-    const fear = fire.fuel > 25 ? FIRE.wolfFearRadius : 70;
+    // The alpha joins the hunt once a night, a little after dark has settled.
+    if (state.phase === 'night' && state.night >= ALPHA.fromNight && state.alphaNight !== state.night
+      && state.dayTime - PHASE.night * DAY_LENGTH > ALPHA.spawnDelay) {
+      if (spawnAlpha()) {
+        state.alphaNight = state.night;
+        events |= EVENT_ALPHA;
+      }
+    }
+
+    const fear = fire.fuel > 25 ? FIRE.wolfFearRadius + (player.fireRing ? CRAFT.ringFearBonus : 0) : 70;
     const spd = wolfSpeed();
     for (const wolf of wolves) {
       if (!wolf.active) continue;
@@ -369,12 +489,14 @@ export function createWorld(random) {
         vx = dx / d;
         vy = dy / d;
       }
-      wolf.x += vx * spd * dt;
-      wolf.y += vy * spd * dt;
-      if (d < WOLF.radius + PLAYER.radius + 2) {
+      const wolfSpd = wolf.alpha ? spd * ALPHA.speedMultiplier : spd;
+      wolf.x += vx * wolfSpd * dt;
+      wolf.y += vy * wolfSpd * dt;
+      const wolfRadius = wolf.alpha ? ALPHA.radius : WOLF.radius;
+      if (d < wolfRadius + PLAYER.radius + 2) {
         if (wolf.bite === 0 && player.invulnerable === 0) {
           wolf.bite = WOLF.biteCooldown;
-          state.health = Math.max(0, state.health - WOLF.biteDamage);
+          state.health = Math.max(0, state.health - (wolf.alpha ? ALPHA.biteDamage : WOLF.biteDamage));
           player.invulnerable = PLAYER.invulnerable;
           // The wolf backs off after a bite, giving the survivor a breath — and a swing.
           wolf.flee = 0.9;
@@ -394,9 +516,11 @@ export function createWorld(random) {
           wolf.flee = 1.2;
           events |= EVENT_TRAP;
           if (wolf.hp <= 0) {
+            const wasAlpha = wolf.alpha;
             wolf.active = false;
+            wolf.alpha = false;
             state.kills += 1;
-            state.score += WOLF.score;
+            state.score += wasAlpha ? ALPHA.score : WOLF.score;
             events |= EVENT_KILL;
           }
           break;

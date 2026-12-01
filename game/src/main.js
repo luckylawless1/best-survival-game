@@ -9,8 +9,8 @@
 // instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_EAT, EVENT_FEED, EVENT_HIT, EVENT_KILL, EVENT_NIGHT, EVENT_OVER, EVENT_TRAP } from './world.js';
-import { ACTION_BUILD, ACTION_CONFIRM, ACTION_EAT, ACTION_FEED, ACTION_PAUSE, ACTION_SWING, createInput } from './input.js';
+import { createWorld, EVENT_ALPHA, EVENT_CRAFT, EVENT_EAT, EVENT_FEED, EVENT_HIT, EVENT_KILL, EVENT_NIGHT, EVENT_OVER, EVENT_RAIN, EVENT_TRAP } from './world.js';
+import { ACTION_BUILD, ACTION_CONFIRM, ACTION_CRAFT_AXE, ACTION_CRAFT_RING, ACTION_EAT, ACTION_FEED, ACTION_PAUSE, ACTION_SWING, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
 
@@ -120,12 +120,15 @@ function runGame() {
       feed: Boolean(actions & ACTION_FEED),
       eat: Boolean(actions & ACTION_EAT),
       build: Boolean(actions & ACTION_BUILD),
+      craftAxe: Boolean(actions & ACTION_CRAFT_AXE),
+      craftRing: Boolean(actions & ACTION_CRAFT_RING),
+      sprint: input.sprint(),
     };
   }
 
   function step(actions) {
     if (screen === SCREEN_TITLE) {
-      world.step(STEP, { mx: 0, my: 0, swing: false, feed: false, eat: false, build: false }, true);
+      world.step(STEP, { mx: 0, my: 0, swing: false, feed: false, eat: false, build: false, craftAxe: false, craftRing: false, sprint: false }, true);
       return;
     }
     const events = world.step(STEP, stepInput(actions), false);
@@ -136,6 +139,11 @@ function runGame() {
       if (events & EVENT_TRAP) announce('A spike trap caught a wolf.');
       if (events & EVENT_FEED) announce(`Fire fed. Fuel ${Math.round(world.state.fire.fuel)}.`);
       if (events & EVENT_EAT) announce('Ate a berry.');
+      if (events & EVENT_CRAFT) announce(world.state.player.fireRing && world.state.player.stoneAxe
+        ? 'Crafted. The camp is stronger now.'
+        : 'Crafted. Stone serves the camp now.');
+      if (events & EVENT_RAIN) announce('Rain. The fire hates this — keep it fed.');
+      if (events & EVENT_ALPHA) announce('Something bigger moves in the dark.');
       if (events & EVENT_NIGHT) announce(`Night ${world.state.night}. It gets darker out there.`);
     }
   }

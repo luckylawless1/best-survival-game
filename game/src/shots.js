@@ -14,7 +14,7 @@ const END_LIMIT_SECONDS = 60;
 /** Steer `state` for one step: returns the input object the world expects. */
 export function autopilot(state, careless) {
   const p = state.player;
-  const input = { mx: 0, my: 0, swing: false, feed: false, eat: false, build: false };
+  const input = { mx: 0, my: 0, swing: false, feed: false, eat: false, build: false, craftAxe: false, craftRing: false, sprint: false };
   const dx = (x, y) => x - p.x;
   const dy = (x, y) => y - p.y;
   const dist = (x, y) => Math.hypot(dx(x, y), dy(x, y));
@@ -46,12 +46,24 @@ export function autopilot(state, careless) {
   }
   // Hungry and holding food: eat first.
   if (state.hunger < 55 && p.berries > 0) input.eat = true;
-  // The fire comes before gathering.
-  if (state.fire.fuel < 55 && p.wood > 0 && dist(FIRE.x, FIRE.y) < 95) {
+  // The fire comes before gathering — and rain makes it hungrier, so top it up sooner.
+  const fuelLow = state.weather.raining ? 65 : 55;
+  if (state.fire.fuel < fuelLow && p.wood > 0 && dist(FIRE.x, FIRE.y) < 95) {
     input.feed = true;
     return input;
   }
-  if (state.fire.fuel < 55 && p.wood > 0) {
+  if (state.fire.fuel < fuelLow && p.wood > 0) {
+    const len = dist(FIRE.x, FIRE.y) || 1;
+    input.mx = dx(FIRE.x, FIRE.y) / len;
+    input.my = dy(FIRE.x, FIRE.y) / len;
+    return input;
+  }
+  // Stone rich and the fire still bare: build the ring that keeps it thrifty.
+  if (!p.fireRing && p.stone >= 4) {
+    if (dist(FIRE.x, FIRE.y) < 110) {
+      input.craftRing = true;
+      return input;
+    }
     const len = dist(FIRE.x, FIRE.y) || 1;
     input.mx = dx(FIRE.x, FIRE.y) / len;
     input.my = dy(FIRE.x, FIRE.y) / len;
@@ -70,9 +82,50 @@ export function autopilot(state, careless) {
     input.my = dy(FIRE.x, FIRE.y) / len;
     return input;
   }
+  // Empty-handed and getting hungry: forage the nearest bush that still has berries,
+  // before an empty stomach starts eating health instead.
+  if (p.berries === 0 && state.hunger < 50) {
+    let bush = null;
+    let bushD = Infinity;
+    for (const b of state.bushes) {
+      if (!b.active || b.berries === 0) continue;
+      const d = dist(b.x, b.y);
+      if (d < bushD) { bushD = d; bush = b; }
+    }
+    if (bush !== null) {
+      const len = bushD || 1;
+      input.mx = dx(bush.x, bush.y) / len;
+      input.my = dy(bush.x, bush.y) / len;
+      input.swing = bushD < 78;
+      return input;
+    }
+  }
   // Well stocked and the fire is fed: tend the camp instead of stripping the forest
   // bare — drift around the fire's ring, ready for whatever comes out of the trees.
   if (p.wood >= 9 && state.fire.fuel >= 50) {
+    // First, though: stone buys the two crafts that make later nights shorter work.
+    // Craft the axe when its stone is in hand; while either craft is still unmade and
+    // its stone is short, crack the nearest boulder instead of drifting.
+    if (!p.stoneAxe && p.stone >= 2 && p.wood >= 5) {
+      input.craftAxe = true;
+      return input;
+    }
+    if ((!p.stoneAxe && p.stone < 2) || (!p.fireRing && p.stone < 4)) {
+      let rock = null;
+      let rockD = Infinity;
+      for (const r of state.rocks) {
+        if (!r.active) continue;
+        const d = dist(r.x, r.y);
+        if (d < rockD) { rockD = d; rock = r; }
+      }
+      if (rock !== null && rockD < 300) {
+        const len = rockD || 1;
+        input.mx = dx(rock.x, rock.y) / len;
+        input.my = dy(rock.x, rock.y) / len;
+        input.swing = rockD < 78;
+        return input;
+      }
+    }
     const ga = state.elapsed * 0.12;
     const gx = FIRE.x + Math.cos(ga) * 150;
     const gy = FIRE.y + Math.sin(ga) * 110;
@@ -147,7 +200,7 @@ function runFor(world, seconds, careless) {
 export function stageShot(name, world) {
   world.reset();
   if (name !== 'day' && name !== 'play' && name !== 'end') {
-    for (let i = 0; i < START_SECONDS / STEP; i += 1) world.step(STEP, { mx: 0, my: 0, swing: false, feed: false, eat: false, build: false }, true);
+    for (let i = 0; i < START_SECONDS / STEP; i += 1) world.step(STEP, { mx: 0, my: 0, swing: false, feed: false, eat: false, build: false, craftAxe: false, craftRing: false, sprint: false }, true);
     return { screen: SCREEN_TITLE, best: 0 };
   }
   if (name === 'day') {
